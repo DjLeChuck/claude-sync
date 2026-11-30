@@ -286,8 +286,16 @@ transfer() {
   case "$backend:$kind" in
     rsync:dir) cmd=(rsync -e "$rsync_ssh" -au "$src/" "$dst/") ;;
     rsync:file) cmd=(rsync -e "$rsync_ssh" -au "$src" "$dst") ;;
-    webdav:dir) cmd=(rclone -q copy --update "$src" "$dst") ;;
-    webdav:file) cmd=(rclone -q copyto --update "$src" "$dst") ;;
+    # A conversation still being written by a live Claude Code session (the
+    # push timer, or another session ending in the same project) grows while
+    # rclone uploads it: rclone then aborts ("source file is being updated")
+    # or flags the upload as corrupted (sha1 mismatch) and deletes it.
+    # --local-no-check-updated makes it upload the file as it was when the
+    # transfer started - a consistent prefix, since these .jsonl files are
+    # append-only - and the next push, seeing a newer local file, sends the
+    # rest. It only affects local sources, so it is a no-op on a pull.
+    webdav:dir) cmd=(rclone -q copy --update --local-no-check-updated "$src" "$dst") ;;
+    webdav:file) cmd=(rclone -q copyto --update --local-no-check-updated "$src" "$dst") ;;
   esac
   # rsync needs a pull's local destination parent to exist (fresh machine, no
   # ~/.claude/projects yet).
