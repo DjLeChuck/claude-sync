@@ -167,6 +167,29 @@ in
         '';
       };
     };
+
+    pull = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Pull everything (all projects plus the configured directories and
+          files) once, shortly after login, to pick up what the other machine
+          pushed while this one was off. The SessionStart hook only pulls the
+          project being opened, in the background, so a session can start
+          before that project's latest conversations arrive. Once logged in,
+          nothing new can show up remotely that this machine didn't push
+          itself, since the machines are never used at the same time - hence a
+          single pull, not a periodic one.
+        '';
+      };
+
+      onStartupSec = lib.mkOption {
+        type = lib.types.str;
+        default = "2m";
+        description = "Delay after login before the pull (it runs before the first periodic push by default).";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -195,6 +218,26 @@ in
         OnStartupSec = cfg.push.onStartupSec;
         OnUnitActiveSec = cfg.push.interval;
       };
+
+      Install.WantedBy = [ "timers.target" ];
+    };
+
+    systemd.user.services.claude-sync-pull = lib.mkIf cfg.pull.enable {
+      Unit.Description = "Pull Claude Code conversations/plans/memory/skills from the sync remote";
+
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${cfg.package}/bin/claude-sync pull";
+      };
+    };
+
+    systemd.user.timers.claude-sync-pull = lib.mkIf cfg.pull.enable {
+      Unit.Description = "Claude Code full pull after login";
+
+      # OnStartupSec alone fires once per session of the user's systemd
+      # instance, i.e. once per login. Delayed rather than run at login
+      # straight away, to leave the network time to come up.
+      Timer.OnStartupSec = cfg.pull.onStartupSec;
 
       Install.WantedBy = [ "timers.target" ];
     };

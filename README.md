@@ -73,11 +73,16 @@ home-manager.users.<user> = {
     # notifyOnFailure = true;
     # push.interval = "3h";      # safety net if Claude Code crashes
     # push.onStartupSec = "5m";
+    # pull.enable = true;        # full pull once after login
+    # pull.onStartupSec = "2m";
   };
 };
 ```
 
-The module installs `claude-sync` and a systemd user timer (`claude-sync-push`) that pushes periodically: the `SessionEnd` hook doesn't fire on a crash or `kill -9`, so the timer bounds how much can be lost.
+The module installs `claude-sync` and two systemd user timers:
+
+- `claude-sync-push` pushes everything periodically: the `SessionEnd` hook doesn't fire on a crash or `kill -9`, so the timer bounds how much can be lost;
+- `claude-sync-pull` pulls everything once, shortly after login, to pick up what the other machine pushed in the meantime: the `SessionStart` hook only pulls the project being opened, in the background, so a session can start before that project's latest conversations arrive. A single pull is enough since the machines are never used at the same time (`pull.enable = false` to turn it off).
 
 ### Package only
 

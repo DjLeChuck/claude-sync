@@ -28,7 +28,7 @@ Three files that must be read together:
 
 - `claude-sync.sh`: the actual logic. It is **not** run standalone in practice. `flake.nix` inlines it with `builtins.readFile ./claude-sync.sh` into a `writeShellApplication`.
 - `flake.nix`: exposes `lib.mkClaudeSync pkgs { ... }`, `packages.<system>.default` and `homeManagerModules.default`. `mkClaudeSync` prepends `: "${CLAUDE_SYNC_X:=<default>}"` lines to the script, so defaults are baked in at build time and an exported env var still wins at runtime. It also puts the runtime dependencies (rsync, sshpass, openssh, flock via util-linux, libnotify, etc.) on `PATH`.
-- `module.nix`: the home-manager module `services.claude-sync`. Its options map one-to-one to `mkClaudeSync` arguments, and it adds a systemd user timer (`claude-sync-push`) as a crash safety net, because the `SessionEnd` hook doesn't fire on a crash or `kill -9`.
+- `module.nix`: the home-manager module `services.claude-sync`. Its options map one-to-one to `mkClaudeSync` arguments, and it adds two systemd user timers: `claude-sync-push` as a crash safety net, because the `SessionEnd` hook doesn't fire on a crash or `kill -9`, and `claude-sync-pull` (a single full pull after login - the machines are never used at the same time, so nothing new appears remotely afterwards), because the `SessionStart` hook only pulls the opened project, in the background, and can land after the session has already listed its conversations.
 
 ### Adding or changing a setting
 
@@ -41,7 +41,7 @@ A new setting has to be wired in four places, which are easy to miss:
 ### Script behaviors worth knowing
 
 - The script re-execs itself under `flock -w 60 /tmp/claude-code-sync.lock` (guarded by `FLOCKED=1`) so overlapping hook-triggered syncs serialize instead of being dropped.
-- With a `project-dir` argument (passed by the `SessionStart`/`SessionEnd` hooks, or given manually for an on-demand single-project sync - resolved through `realpath` first, so a relative path like `.` works too), only that project is synced and `CLAUDE_SYNC_DIRS`/`CLAUDE_SYNC_FILES` are skipped entirely - they have no notion of "this project". Without it, all projects plus the configured dirs/files are synced (manual full runs and the timer).
+- With a `project-dir` argument (passed by the `SessionStart`/`SessionEnd` hooks, or given manually for an on-demand single-project sync - resolved through `realpath` first, so a relative path like `.` works too), only that project is synced and `CLAUDE_SYNC_DIRS`/`CLAUDE_SYNC_FILES` are skipped entirely - they have no notion of "this project". Without it, all projects plus the configured dirs/files are synced (manual full runs and the timers).
 - **Slug mapping**: Claude Code names `projects/<slug>` by replacing every non-alphanumeric character of the project's absolute path with `-`. The local `$HOME` slug prefix is rewritten to `-HOMESYNC` on the remote, and back on pull, so machines with different usernames merge `$HOME`-rooted projects. See `remote_slug_for` / `local_slug_for`.
 - Sync is additive only: `rsync -au` / `rclone copy --update`, never `--delete`. The WebDAV vendor must keep modification times, or `--update` breaks.
 - Backend-specific code is confined to `remote_ref`, `transfer`, `remote_exists`, `is_connection_failure`, `should_retry` and the setup block near the top; everything above them (slug mapping, per-project scoping, `sync_item`) is backend-agnostic.
